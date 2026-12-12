@@ -13,9 +13,11 @@ use Cmgmyr\Messenger\Models\Participant;
 use Filament\Notifications\Notification;
 use Filament\Pages\Page;
 use Filament\Support\Icons\Heroicon;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Validator;
+use Livewire\Attributes\Locked;
 use Livewire\Attributes\On;
 use Livewire\WithFileUploads;
 
@@ -78,6 +80,7 @@ class Chat extends Page
     public bool $hasMoreThreads = true;
 
     // selected thread
+    #[Locked]
     public ?int $selectedThreadId = null;
 
     public ?object $selectedThread = null;
@@ -255,16 +258,7 @@ class Chat extends Page
             $query->forUserOrderByNotReadMessages($userId);
         }
 
-        $query->with(
-            [
-                'latestMessage.media',
-                'participants',
-                'participants.user' => function ($query) {
-                    $query->select('id', 'name');
-                },
-                'bill.event',
-            ]
-        )
+        $query->with($this->threadRelations())
             ->latest('updated_at');
 
         // Filter by active tab
@@ -296,51 +290,89 @@ class Chat extends Page
             $threads = $threads->take($this->threadsPerPage);
         }
 
-        $mappedThreads = $threads->map(function ($thread) use ($userId) {
-            $isUnread = false;
-            $participant = $thread->participants->firstWhere('user_id', $userId);
-
-            if ($participant) {
-                $isUnread = $participant->last_read === null || $thread->updated_at->gt($participant->last_read);
-            } elseif ($this->isAdmin()) {
-                // Admin sees thread as unread if they haven't read it
-                $isUnread = true;
-            }
-
-            return (object) [
-                'id' => $thread->id,
-                'subject' => $thread->subject,
-                'updated_at' => $thread->updated_at,
-                'is_unread' => $isUnread,
-                'other_participants' => $thread->participants->where('user_id', '!=', $userId)->filter(fn ($p) => $p->user)->map(fn ($participant) => (object) [
-                    'id' => $participant->user->id,
-                    'name' => $participant->user->name,
-                ]),
-                'participants' => $thread->participants->filter(fn ($p) => $p->user)->map(fn ($participant) => (object) [
-                    'id' => $participant->user->id,
-                    'name' => $participant->user->name,
-                ]),
-                'latest_message' => $thread->latestMessage ? (object) [
-                    'body' => $thread->latestMessage->body,
-                    'type' => $thread->latestMessage->type,
-                    'attachments' => $thread->latestMessage->attachments,
-                    'location' => $thread->latestMessage->location,
-                    'preview_text' => $thread->latestMessage->preview_text,
-                    'created_at' => $thread->latestMessage->created_at->toIso8601String(),
-                ] : null,
-                'bill' => $thread->bill ? (object) [
-                    'address' => $thread->bill->address,
-                    'datetime' => Carbon::parse($thread->bill->start_time)->format('H:i').' - '.Carbon::parse($thread->bill->date)->format('d/m/Y'),
-                    'event_name' => $thread->bill->event ? $thread->bill->event->name : $thread->bill->custom_event,
-                ] : null,
-            ];
-        });
+        $mappedThreads = $threads->map(fn (Thread $thread): object => $this->mapThread($thread, $userId));
 
         if ($append) {
-            $this->threads = collect($this->threads)->merge($mappedThreads)->all();
+            $this->threads = collect($this->threads)->merge($mappedThreads)->unique('id')->values()->all();
         } else {
             $this->threads = $mappedThreads->all();
         }
+    }
+
+    /**
+     * Threads the current user is allowed to read and write
+     */
+    private function accessibleThreads(): Builder
+    {
+        return Thread::withTrashed()
+            ->when(! $this->isAdmin(), fn (Builder $query) => $query->forUser(Auth::id()));
+    }
+
+    private function findAccessibleThread(int $threadId): ?Thread
+    {
+        return $this->accessibleThreads()->where('threads.id', $threadId)->first();
+    }
+
+    private function canAccessSelectedThread(): bool
+    {
+        return $this->selectedThreadId !== null
+            && $this->findAccessibleThread($this->selectedThreadId) !== null;
+    }
+
+    /**
+     * @return array<int|string, string|\Closure>
+     */
+    private function threadRelations(): array
+    {
+        return [
+            'latestMessage.media',
+            'participants',
+            'participants.user' => function ($query) {
+                $query->select('id', 'name');
+            },
+            'bill.event',
+        ];
+    }
+
+    private function mapThread(Thread $thread, int $userId): object
+    {
+        $isUnread = false;
+        $participant = $thread->participants->firstWhere('user_id', $userId);
+
+        if ($participant) {
+            $isUnread = $participant->last_read === null || $thread->updated_at->gt($participant->last_read);
+        } elseif ($this->isAdmin()) {
+            // Admin sees thread as unread if they haven't read it
+            $isUnread = true;
+        }
+
+        return (object) [
+            'id' => $thread->id,
+            'subject' => $thread->subject,
+            'updated_at' => $thread->updated_at,
+            'is_unread' => $isUnread,
+            'other_participants' => $thread->participants->where('user_id', '!=', $userId)->filter(fn ($p) => $p->user)->map(fn ($participant) => (object) [
+                'id' => $participant->user->id,
+                'name' => $participant->user->name,
+            ]),
+            'participants' => $thread->participants->filter(fn ($p) => $p->user)->map(fn ($participant) => (object) [
+                'id' => $participant->user->id,
+                'name' => $participant->user->name,
+            ]),
+            'latest_message' => $thread->latestMessage ? (object) [
+                'body' => $thread->latestMessage->body,
+                'type' => $thread->latestMessage->type,
+                'attachments' => $thread->latestMessage->attachments,
+                'location' => $thread->latestMessage->location,
+                'preview_text' => $thread->latestMessage->preview_text,
+                'created_at' => $thread->latestMessage->created_at->toIso8601String(),
+            ] : null,
+            'bill' => $thread->bill ? (object) [
+                'address' => $thread->bill->address,
+                'datetime' => Carbon::parse($thread->bill->start_time)->format('H:i').' - '.Carbon::parse($thread->bill->date)->format('d/m/Y'),
+                'event_name' => $thread->bill->event ? $thread->bill->event->name : $thread->bill->custom_event,
+            ] : null,
+        ];
     }
 
     public function showThreadList(): void
@@ -364,21 +396,12 @@ class Chat extends Page
     /**
      * Open thread and clear unread count
      */
-    public function openThread(int $threadId)
+    public function openThread(int $threadId): void
     {
-        $userId = Auth::id();
-        $isAdmin = $this->isAdmin();
+        $accessibleThread = $this->findAccessibleThread($threadId);
 
-        // Verify thread exists and user has access
-        $threadExists = Thread::withTrashed()
-            ->when(! $isAdmin, function ($query) use ($userId) {
-                $query->forUser($userId);
-            })
-            ->where('threads.id', $threadId)
-            ->exists();
-
-        if (! $threadExists) {
-            return null;
+        if (! $accessibleThread) {
+            return;
         }
 
         $oldThreadId = $this->selectedThreadId;
@@ -392,17 +415,18 @@ class Chat extends Page
         $this->hasMoreMessages = false;
 
         // get thread data
-        if (! $this->selectedThreadId) {
-            return null;
-        }
-
         if ($this->cachedSelectedThread && $this->cachedSelectedThread->id === $this->selectedThreadId) {
             $this->selectedThread = $this->cachedSelectedThread;
         } else {
             $this->cachedSelectedThread = null;
 
-            $threads = collect($this->threads);
-            $thread = $threads->firstWhere('id', $this->selectedThreadId);
+            $thread = collect($this->threads)->firstWhere('id', $threadId);
+
+            if (! $thread) {
+                $thread = $this->mapThread($accessibleThread->load($this->threadRelations()), Auth::id());
+                $this->threads = collect($this->threads)->prepend($thread)->all();
+            }
+
             $thread->is_unread = false;
             $this->selectedThread = $thread;
             $this->cachedSelectedThread = $thread;
@@ -425,13 +449,13 @@ class Chat extends Page
      */
     private function loadMessages(int $threadId, bool $prepend = false): void
     {
-        $thread = Thread::withTrashed()->find($threadId);
-
-        $thread?->markAsRead(Auth::id());
+        $thread = $this->findAccessibleThread($threadId);
 
         if (! $thread) {
             return;
         }
+
+        $thread->markAsRead(Auth::id());
 
         $totalMessages = $thread->messages()->count();
 
@@ -484,7 +508,7 @@ class Chat extends Page
      */
     public function sendMessage(): void
     {
-        if (empty(trim($this->messageBody)) || ! $this->selectedThreadId) {
+        if (empty(trim($this->messageBody)) || ! $this->canAccessSelectedThread()) {
             return;
         }
 
@@ -511,7 +535,7 @@ class Chat extends Page
 
     public function sendImageMessage(): void
     {
-        if (! $this->selectedThreadId || $this->pendingMessageImages === []) {
+        if ($this->pendingMessageImages === [] || ! $this->canAccessSelectedThread()) {
             return;
         }
 
@@ -552,7 +576,7 @@ class Chat extends Page
 
     public function sendLocationMessage(float $latitude, float $longitude): void
     {
-        if (! $this->selectedThreadId) {
+        if (! $this->canAccessSelectedThread()) {
             return;
         }
 
