@@ -11,7 +11,7 @@ return new class extends PulseMigration
      */
     public function up(): void
     {
-        if (! $this->shouldRun()) {
+        if (! $this->shouldRun() || Schema::hasTable('pulse_values')) {
             return;
         }
 
@@ -73,12 +73,7 @@ return new class extends PulseMigration
     }
 
     /**
-     * Reverse the migrations.
+     * The tables are owned, and dropped, by 2025_08_23_142944_create_pulse_tables.
      */
-    public function down(): void
-    {
-        Schema::dropIfExists('pulse_values');
-        Schema::dropIfExists('pulse_entries');
-        Schema::dropIfExists('pulse_aggregates');
-    }
+    public function down(): void {}
 };
