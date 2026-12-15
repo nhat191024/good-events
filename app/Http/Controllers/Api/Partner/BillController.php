@@ -615,11 +615,28 @@ class BillController extends Controller
         }
     }
 
+    /**
+     * Order bills by the price shown to the partner: final_total, or the partner's own quote when not yet set.
+     *
+     * @param  Builder<PartnerBill>  $query
+     * @param  'asc'|'desc'  $direction
+     * @return Builder<PartnerBill>
+     */
+    private function orderByPrice(Builder $query, string $direction): Builder
+    {
+        return $query
+            ->orderByRaw(
+                'COALESCE(partner_bills.final_total, (select pbd.total from partner_bill_details as pbd where pbd.partner_bill_id = partner_bills.id and pbd.partner_id = ? limit 1), 0) '.$direction,
+                [auth()->id()],
+            )
+            ->orderBy('partner_bills.id', $direction);
+    }
+
     private function applyFilters($query, Request $request, bool $includesCategoryFilter): void
     {
         $search = trim((string) $request->query('search', ''));
         $dateFilter = $request->query('date_filter', 'all');
-        $sortBy = $request->query('sort', 'date_desc');
+        $sortBy = $request->query('sort', 'date_asc');
 
         if ($search !== '') {
             $query->where(function ($q) use ($search) {
@@ -656,8 +673,10 @@ class BillController extends Controller
 
             match ($sortBy) {
                 'oldest' => $query->orderBy('updated_at', 'asc'),
-                'date_desc' => $query->orderBy('date', 'asc')->orderBy('start_time', 'asc'),
                 'newest' => $query->orderByDesc('updated_at'),
+                'date_desc' => $query->orderByDesc('date')->orderByDesc('start_time'),
+                'price_asc' => $this->orderByPrice($query, 'asc'),
+                'price_desc' => $this->orderByPrice($query, 'desc'),
                 default => $query->orderBy('date', 'asc')->orderBy('start_time', 'asc'),
             };
         }
