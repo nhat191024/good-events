@@ -4,6 +4,26 @@
     "packages": {
         "node": "22"
     },
+    "steps": {
+        "extensions": {
+            "commands": [
+                "...",
+                "install-php-extensions zip pdo_mysql gd bcmath intl pcntl exif opcache imagick redis",
+                "rm -f /app/public/index.php"
+            ]
+        },
+        "install:composer": {
+            "variables": {
+                "COMPOSER_NO_DEV": "1"
+            }
+        },
+        "build": {
+            "commands": [
+                "...",
+                "npm run build:ssr"
+            ]
+        }
+    },
     "deploy": {
         "aptPackages": [
             "...",
@@ -11,19 +31,5 @@
             "openssh-client",
             "wget"
         ]
-    },
-    "steps": {
-        "extensions": {
-            "commands": [
-                "...",
-                "install-php-extensions zip pdo_mysql gd bcmath intl pcntl exif opcache imagick redis"
-            ]
-        },
-        "build": {
-            "commands": [
-                "php -v",
-                "npm run build:ssr"
-            ]
-        }
     }
 }
