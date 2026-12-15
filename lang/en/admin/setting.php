@@ -117,6 +117,7 @@ return [
             'zalo' => 'Zalo Link',
             'youtube' => 'Youtube Link',
             'tiktok' => 'Tiktok Link',
+            'instagram' => 'Instagram Link',
         ],
 
         'minimum_balance' => 'Minimum Balance',

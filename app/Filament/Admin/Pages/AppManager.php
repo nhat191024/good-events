@@ -2,30 +2,24 @@
 
 namespace App\Filament\Admin\Pages;
 
-use UnitEnum;
-use BackedEnum;
-
 use App\Enum\NavigationGroup;
-
 use App\Settings\AppSettings;
-
-use Filament\Pages\SettingsPage;
-use Filament\Support\Icons\Heroicon;
-
-use Filament\Schemas\Schema;
-use Filament\Schemas\Components\Section;
-
-use Filament\Forms\Components\TextInput;
+use BackedEnum;
+use BezhanSalleh\FilamentShield\Traits\HasPageShield;
 use Filament\Forms\Components\FileUpload;
 use Filament\Forms\Components\Textarea;
-
-use BezhanSalleh\FilamentShield\Traits\HasPageShield;
+use Filament\Forms\Components\TextInput;
+use Filament\Pages\SettingsPage;
+use Filament\Schemas\Components\Section;
+use Filament\Schemas\Schema;
+use Filament\Support\Icons\Heroicon;
 
 class AppManager extends SettingsPage
 {
     use HasPageShield;
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedCog6Tooth;
+
     protected static string $settings = AppSettings::class;
 
     public static function getNavigationGroup(): ?string
@@ -72,15 +66,17 @@ class AppManager extends SettingsPage
                             ->directory('uploads/app')
                             ->disk('public')
                             ->visibility('public')
-                            ->formatStateUsing(fn($state) => $state ? str_replace('storage/', '', $state) : null)
-                            ->dehydrated(fn($state) => filled($state))
+                            ->formatStateUsing(fn ($state) => $state ? str_replace('storage/', '', $state) : null)
+                            ->dehydrated(fn ($state) => filled($state))
                             ->dehydrateStateUsing(function ($state, $record) {
                                 if (filled($state)) {
                                     if (str_starts_with($state, 'images/')) {
                                         return $state;
                                     }
-                                    return 'storage/' . $state;
+
+                                    return 'storage/'.$state;
                                 }
+
                                 return $record?->app_logo ?? null;
                             }),
 
@@ -90,15 +86,17 @@ class AppManager extends SettingsPage
                             ->directory('uploads/app')
                             ->disk('public')
                             ->visibility('public')
-                            ->formatStateUsing(fn($state) => $state ? str_replace('storage/', '', $state) : null)
-                            ->dehydrated(fn($state) => filled($state))
+                            ->formatStateUsing(fn ($state) => $state ? str_replace('storage/', '', $state) : null)
+                            ->dehydrated(fn ($state) => filled($state))
                             ->dehydrateStateUsing(function ($state, $record) {
                                 if (filled($state)) {
                                     if (str_starts_with($state, 'images/')) {
                                         return $state;
                                     }
-                                    return 'storage/' . $state;
+
+                                    return 'storage/'.$state;
                                 }
+
                                 return $record?->app_favicon ?? null;
                             }),
                     ]),
@@ -160,6 +158,9 @@ class AppManager extends SettingsPage
                         TextInput::make('social_tiktok')
                             ->label(__(__('admin/setting.fields.socials.tiktok')))
                             ->required(),
+
+                        TextInput::make('social_instagram')
+                            ->label(__(__('admin/setting.fields.socials.instagram'))),
                     ]),
                 Section::make(__('admin/setting.sections.titles.zalo'))
                     ->description(__('admin/setting.sections.descriptions.zalo'))

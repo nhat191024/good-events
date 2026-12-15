@@ -116,6 +116,7 @@ return [
             'zalo' => 'Link Zalo',
             'youtube' => 'Link Youtube',
             'tiktok' => 'Link Tiktok',
+            'instagram' => 'Link Instagram',
         ],
 
         'minimum_balance' => 'Số dư tối thiểu',

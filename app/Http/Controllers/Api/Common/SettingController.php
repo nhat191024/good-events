@@ -22,6 +22,11 @@ class SettingController extends Controller
         $settings = [
             'hotline' => $appSettings->contact_hotline,
             'zalo' => $appSettings->social_zalo,
+            'facebook' => $appSettings->social_facebook,
+            'facebook_group' => $appSettings->social_facebook_group,
+            'youtube' => $appSettings->social_youtube,
+            'tiktok' => $appSettings->social_tiktok,
+            'instagram' => $appSettings->social_instagram,
             'notifications' => [
                 'partner' => $this->formatNotificationSettings(
                     $appNotificationSettings->partner_enabled,
