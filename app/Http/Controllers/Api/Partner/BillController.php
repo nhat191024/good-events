@@ -17,6 +17,7 @@ use App\Models\User;
 use App\Services\PartnerBillWorkflowService;
 use App\Settings\PartnerSettings;
 use Carbon\Carbon;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -194,9 +195,29 @@ class BillController extends Controller
     }
 
     /**
+     * POST /api/partner/bills/{bill}/accept-order
+     *
+     * Response: { success: true } or { message }
+     */
+    public function acceptOrder(Request $request, PartnerBill $bill): JsonResponse
+    {
+        if ((int) $bill->partner_id !== (int) $request->user()->id) {
+            return response()->json(['message' => 'Forbidden.'], 403);
+        }
+
+        if (! in_array($bill->status, [PartnerBillStatus::CONFIRMED, PartnerBillStatus::IN_JOB], true)) {
+            return response()->json(['message' => 'Order must be confirmed before accepting.'], 422);
+        }
+
+        $bill->update(['is_accept' => true]);
+
+        return response()->json(['success' => true]);
+    }
+
+    /**
      * GET /api/partner/bills/history
      *
-     * Query: search, date_filter, sort, page, per_page
+     * Query: search, date_filter, is_accept, updated_at, sort, page, per_page
      * Response: { bills: PartnerBillResource[] (paginated) }
      *
      * @return JsonResponse
@@ -237,7 +258,7 @@ class BillController extends Controller
      * GET /api/partner/bills/{status}
      *
      * Param: status = pending | confirmed
-     * Query: search, date_filter, sort, page, per_page
+     * Query: search, date_filter, is_accept, updated_at, sort, page, per_page
      * Response: { bills: PartnerBillResource[] (paginated) }
      *
      * @return JsonResponse
@@ -548,6 +569,52 @@ class BillController extends Controller
             && in_array((int) $bill->location_id, $locationIds, true);
     }
 
+    /**
+     * Filter bills by is_accept. Accepts true/false/1/0; other values are ignored.
+     *
+     * @param  Builder<PartnerBill>  $query
+     */
+    private function applyAcceptFilter(Builder $query, Request $request): void
+    {
+        if (! $request->filled('is_accept')) {
+            return;
+        }
+
+        $isAccept = filter_var($request->query('is_accept'), FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE);
+
+        if ($isAccept !== null) {
+            $query->where('is_accept', $isAccept);
+        }
+    }
+
+    /**
+     * Filter bills updated within a recent window, to surface recent activity.
+     * Accepts today, last_24_hours, last_3_days, last_7_days, last_30_days; other values are ignored.
+     *
+     * @param  Builder<PartnerBill>  $query
+     */
+    private function applyUpdatedAtFilter(Builder $query, Request $request): void
+    {
+        $updatedAt = $request->query('updated_at');
+
+        if (! is_string($updatedAt)) {
+            return;
+        }
+
+        $since = match ($updatedAt) {
+            'today' => now()->startOfDay(),
+            'last_24_hours' => now()->subDay(),
+            'last_3_days' => now()->subDays(3),
+            'last_7_days' => now()->subDays(7),
+            'last_30_days' => now()->subDays(30),
+            default => null,
+        };
+
+        if ($since !== null) {
+            $query->where('updated_at', '>=', $since);
+        }
+    }
+
     private function applyFilters($query, Request $request, bool $includesCategoryFilter): void
     {
         $search = trim((string) $request->query('search', ''));
@@ -584,6 +651,9 @@ class BillController extends Controller
         }
 
         if (! $includesCategoryFilter) {
+            $this->applyAcceptFilter($query, $request);
+            $this->applyUpdatedAtFilter($query, $request);
+
             match ($sortBy) {
                 'oldest' => $query->orderBy('updated_at', 'asc'),
                 'date_desc' => $query->orderBy('date', 'asc')->orderBy('start_time', 'asc'),

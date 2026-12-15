@@ -49,6 +49,7 @@ use Spatie\MediaLibrary\MediaCollections\Models\Media;
  * @property string|null $note
  * @property bool $requires_invoice
  * @property PartnerBillStatus $status
+ * @property bool $is_accept
  * @property CarbonImmutable|null $completion_reminder_started_at
  * @property int|null $thread_id
  * @property int|null $voucher_id
@@ -123,6 +124,7 @@ class PartnerBill extends Model implements HasMedia
         'note',
         'requires_invoice',
         'status',
+        'is_accept',
         'completion_reminder_started_at',
         'thread_id',
         'voucher_id',
@@ -141,6 +143,7 @@ class PartnerBill extends Model implements HasMedia
         'final_total' => 'float',
         'requires_invoice' => 'boolean',
         'status' => PartnerBillStatus::class,
+        'is_accept' => 'boolean',
         'completion_reminder_started_at' => 'datetime',
     ];
 
@@ -288,6 +291,7 @@ class PartnerBill extends Model implements HasMedia
             $partnerBill->total = null;
             $partnerBill->final_total = null;
             $partnerBill->partner_id = null;
+            $partnerBill->is_accept = false;
             $partnerBill->saveQuietly();
         }
     }
