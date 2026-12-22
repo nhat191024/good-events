@@ -66,6 +66,7 @@ return [
         'token_ttl' => (int) env('AGORA_TOKEN_TTL', 3600),
         'call_ttl' => (int) env('AGORA_CALL_TTL', 14400),
         'ring_ttl' => (int) env('AGORA_RING_TTL', 45),
+        'ncs_secret' => env('AGORA_NCS_SECRET'),
     ],
 
     'apns_voip' => [

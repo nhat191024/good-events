@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Api\AgoraWebhookController;
 use App\Http\Controllers\Api\PayOSWebhookController;
 use App\Http\Controllers\HealthController;
 use Illuminate\Support\Facades\Broadcast;
@@ -12,6 +13,8 @@ Route::get('/csrf-token', fn () => csrf_token()); // https://stackoverflow.com/a
 Route::post('/payos/webhook', PayOSWebhookController::class)
     ->middleware('throttle:60,1')
     ->name('payos.webhook');
+Route::post('/agora/webhook', AgoraWebhookController::class)
+    ->name('agora.webhook');
 
 // Public & mixed-auth routes (each file manages its own internal auth groups)
 require __DIR__.'/api/location.php';
