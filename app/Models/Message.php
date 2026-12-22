@@ -150,6 +150,7 @@ class Message extends BaseMessage implements HasMedia
             'duration_seconds' => (int) ($this->call_duration_seconds ?? 0),
             'started_at' => $this->call?->started_at?->toIso8601String(),
             'ended_at' => $this->call?->ended_at?->toIso8601String(),
+            'end_reason' => $this->call?->end_reason,
         ];
     }
 

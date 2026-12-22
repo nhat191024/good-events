@@ -5,6 +5,7 @@ namespace App\Jobs;
 use Illuminate\Contracts\Queue\ShouldBeUnique;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Log;
 use Kreait\Firebase\Contract\Messaging;
 use Kreait\Firebase\Exception\MessagingException;
@@ -40,12 +41,20 @@ class SendIncomingCallFCMNotification implements ShouldBeUnique, ShouldQueue
     public function handle(Messaging $messaging): void
     {
         $tokenFingerprint = substr(hash('sha256', $this->token), 0, 12);
+        $ttl = isset($this->data['expires_at'])
+            ? (int) now()->diffInSeconds(Carbon::parse($this->data['expires_at']))
+            : 60;
+
+        if ($ttl <= 0) {
+            return;
+        }
+
         $message = CloudMessage::fromArray([
             'token' => $this->token,
             'data' => $this->data,
         ])->withAndroidConfig([
             'priority' => 'high',
-            'ttl' => '60s',
+            'ttl' => "{$ttl}s",
             'collapse_key' => "call_{$this->callId}",
         ]);
 

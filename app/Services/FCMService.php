@@ -56,7 +56,7 @@ class FCMService
             'data' => $data,
             'android' => [
                 'priority' => 'high',
-                'ttl' => '60s',
+                'expires_at' => $data['expires_at'] ?? null,
                 'collapse_key' => "call_{$callId}",
             ],
         ]);

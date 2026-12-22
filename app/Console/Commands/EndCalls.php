@@ -2,15 +2,10 @@
 
 namespace App\Console\Commands;
 
-use App\Events\CallUpdated;
-use App\Http\Resources\Api\CallResource;
 use App\Models\Call;
-use App\Models\CallParticipant;
+use App\Services\CallEndService;
 use Illuminate\Console\Command;
 use Illuminate\Database\Eloquent\Builder;
-use Illuminate\Http\Request;
-use Illuminate\Support\Collection;
-use Illuminate\Support\Facades\DB;
 
 class EndCalls extends Command
 {
@@ -20,12 +15,12 @@ class EndCalls extends Command
                             {--thread= : Kết thúc mọi cuộc gọi chưa đóng trong thread này}
                             {--all : Kết thúc tất cả cuộc gọi chưa đóng}
                             {--force : Bắt buộc khi dùng --all}
-                            {--no-broadcast : Không phát event CallUpdated}';
+                            {--no-broadcast : Không phát event, push hay tin nhắn cuộc gọi}';
 
     /** @var string */
     protected $description = 'Kết thúc cuộc gọi bị treo hoặc được tạo trong quá trình kiểm thử';
 
-    public function handle(): int
+    public function handle(CallEndService $callEndService): int
     {
         $callUuid = $this->argument('call');
         $threadId = $this->option('thread');
@@ -60,38 +55,15 @@ class EndCalls extends Command
             return self::SUCCESS;
         }
 
-        DB::transaction(function () use ($calls): void {
-            $callIds = $calls->pluck('id');
-
-            Call::query()
-                ->whereIn('id', $callIds)
-                ->update([
-                    'status' => Call::STATUS_ENDED,
-                    'ended_at' => now(),
-                    'updated_at' => now(),
-                ]);
-
-            CallParticipant::query()
-                ->whereIn('call_id', $callIds)
-                ->whereNull('left_at')
-                ->update([
-                    'left_at' => now(),
-                    'updated_at' => now(),
-                ]);
-        });
+        $calls->each(fn (Call $call) => $callEndService->end(
+            $call,
+            Call::END_REASON_COMPLETED,
+            ! $this->option('no-broadcast'),
+        ));
 
         $endedCalls = Call::query()
             ->whereIn('id', $calls->pluck('id'))
-            ->with([
-                'initiator:id,name,avatar',
-                'invites.user:id,name,avatar',
-                'participants.user:id,name,avatar',
-            ])
             ->get();
-
-        if (! $this->option('no-broadcast')) {
-            $this->broadcastEndedCalls($endedCalls);
-        }
 
         $this->info("Đã kết thúc {$endedCalls->count()} cuộc gọi.");
 
@@ -114,17 +86,5 @@ class EndCalls extends Command
             ->when($callUuid !== null, fn (Builder $query) => $query->where('uuid', $callUuid))
             ->when($threadId !== null, fn (Builder $query) => $query->where('thread_id', (int) $threadId))
             ->when($all, fn (Builder $query) => $query->orderBy('id'));
-    }
-
-    /** @param Collection<int, Call> $calls */
-    private function broadcastEndedCalls(Collection $calls): void
-    {
-        $request = Request::create('/');
-
-        foreach ($calls as $call) {
-            CallUpdated::dispatch(
-                (new CallResource($call))->toArray($request)
-            );
-        }
     }
 }

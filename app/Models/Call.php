@@ -15,6 +15,16 @@ class Call extends Model
 
     public const string STATUS_ENDED = 'ended';
 
+    public const string END_REASON_CALLER_CANCELLED = 'caller_cancelled';
+
+    public const string END_REASON_CALLER_DISCONNECTED = 'caller_disconnected';
+
+    public const string END_REASON_TIMEOUT = 'timeout';
+
+    public const string END_REASON_DECLINED = 'declined';
+
+    public const string END_REASON_COMPLETED = 'completed';
+
     public const string TYPE_AUDIO = 'audio';
 
     public const string TYPE_VIDEO = 'video';
@@ -30,6 +40,7 @@ class Call extends Model
         'channel',
         'type',
         'status',
+        'end_reason',
         'started_at',
         'ended_at',
         'expires_at',

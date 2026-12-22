@@ -16,6 +16,7 @@ class CallResource extends JsonResource
             'thread_id' => $this->thread_id,
             'type' => $this->type,
             'status' => $this->status,
+            'end_reason' => $this->end_reason,
             'initiator' => [
                 'id' => $this->initiator->id,
                 'name' => $this->initiator->name,

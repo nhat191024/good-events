@@ -65,6 +65,7 @@ return [
         'app_certificate' => env('AGORA_APP_CERTIFICATE'),
         'token_ttl' => (int) env('AGORA_TOKEN_TTL', 3600),
         'call_ttl' => (int) env('AGORA_CALL_TTL', 14400),
+        'ring_ttl' => (int) env('AGORA_RING_TTL', 45),
     ],
 
     'apns_voip' => [

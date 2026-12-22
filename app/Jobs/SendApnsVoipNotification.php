@@ -7,6 +7,7 @@ use App\Services\ApnsVoipService;
 use Illuminate\Contracts\Queue\ShouldBeUnique;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Log;
 
 class SendApnsVoipNotification implements ShouldBeUnique, ShouldQueue
@@ -28,7 +29,9 @@ class SendApnsVoipNotification implements ShouldBeUnique, ShouldQueue
 
     public function uniqueId(): string
     {
-        return "apns-voip:{$this->pushDeviceId}:{$this->callId}";
+        $type = $this->payload['type'] ?? 'unknown';
+
+        return "apns-voip:{$type}:{$this->pushDeviceId}:{$this->callId}";
     }
 
     public function uniqueFor(): int
@@ -53,6 +56,10 @@ class SendApnsVoipNotification implements ShouldBeUnique, ShouldQueue
             return;
         }
 
+        if ($this->isExpiredIncomingCall()) {
+            return;
+        }
+
         $response = $apnsVoipService->send($device->voip_token, $this->payload);
         $reason = $response->json('reason');
 
@@ -63,5 +70,12 @@ class SendApnsVoipNotification implements ShouldBeUnique, ShouldQueue
         }
 
         $response->throw();
+    }
+
+    private function isExpiredIncomingCall(): bool
+    {
+        return ($this->payload['type'] ?? null) === 'incoming_call'
+            && isset($this->payload['expires_at'])
+            && Carbon::parse($this->payload['expires_at'])->isPast();
     }
 }

@@ -8,16 +8,14 @@ use App\Http\Requests\AccessThreadCallRequest;
 use App\Http\Requests\StartCallRequest;
 use App\Http\Resources\Api\CallResource;
 use App\Jobs\SendApnsVoipNotification;
-use App\Jobs\SendMessage as SendMessageJob;
 use App\Models\Call;
-use App\Models\Message;
 use App\Models\PushDevice;
 use App\Models\Thread;
 use App\Models\User;
 use App\Services\AgoraTokenService;
 use App\Services\ApnsVoipService;
+use App\Services\CallEndService;
 use App\Services\FCMService;
-use App\Support\ChatMessagePayload;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -30,15 +28,16 @@ class CallController extends Controller
         private readonly AgoraTokenService $agoraTokenService,
         private readonly ApnsVoipService $apnsVoipService,
         private readonly FCMService $fcmService,
+        private readonly CallEndService $callEndService,
     ) {}
 
     public function store(StartCallRequest $request, int $thread): JsonResponse
     {
         $user = $request->user();
         $validated = $request->validated();
-        $callTtl = max(60, (int) config('services.agora.call_ttl', 14400));
+        $ringTtl = max(15, (int) config('services.agora.ring_ttl', 45));
 
-        $call = DB::transaction(function () use ($thread, $user, $validated, $callTtl): ?Call {
+        $call = DB::transaction(function () use ($thread, $user, $validated, $ringTtl): ?Call {
             Thread::query()->lockForUpdate()->findOrFail($thread);
 
             if (Call::query()->active()->where('thread_id', $thread)->exists()) {
@@ -55,7 +54,7 @@ class CallController extends Controller
                 'type' => $validated['type'],
                 'status' => Call::STATUS_RINGING,
                 'started_at' => now(),
-                'expires_at' => now()->addSeconds($callTtl),
+                'expires_at' => now()->addSeconds($ringTtl),
             ]);
 
             $call->invites()->createMany(
@@ -114,7 +113,7 @@ class CallController extends Controller
 
         DB::transaction(function () use ($call, $request): void {
             $lockedCall = Call::query()->lockForUpdate()->findOrFail($call->id);
-            Gate::authorize('join', $lockedCall);
+            $this->abortIfNotActive($lockedCall);
 
             $lockedCall->participants()->updateOrCreate(
                 ['user_id' => $request->user()->id],
@@ -126,8 +125,14 @@ class CallController extends Controller
                 ->where('status', 'pending')
                 ->update(['status' => 'accepted', 'responded_at' => now()]);
 
-            if ($lockedCall->status === Call::STATUS_RINGING) {
-                $lockedCall->update(['status' => Call::STATUS_ACTIVE]);
+            if (
+                $lockedCall->status === Call::STATUS_RINGING
+                && (int) $lockedCall->initiated_by !== (int) $request->user()->id
+            ) {
+                $lockedCall->update([
+                    'status' => Call::STATUS_ACTIVE,
+                    'expires_at' => now()->addSeconds(max(60, (int) config('services.agora.call_ttl', 14400))),
+                ]);
             }
         });
 
@@ -147,14 +152,18 @@ class CallController extends Controller
     public function leave(Request $request, Call $call): JsonResponse
     {
         Gate::authorize('view', $call);
+        $this->abortIfNotActive($call);
 
-        $call->participants()
+        $hasLeft = $call->participants()
             ->where('user_id', $request->user()->id)
             ->whereNull('left_at')
-            ->update(['left_at' => now()]);
+            ->update(['left_at' => now()]) > 0;
 
-        $call = $this->loadCall($call->refresh());
-        CallUpdated::dispatch($this->callPayload($call, $request));
+        $endReason = $hasLeft ? $this->endReasonAfterLeaving($call->refresh(), $request->user()) : null;
+
+        if ($endReason === null || ! $this->callEndService->end($call, $endReason)) {
+            $this->broadcastCall($call, $request);
+        }
 
         return response()->json(['success' => true]);
     }
@@ -162,6 +171,7 @@ class CallController extends Controller
     public function decline(Request $request, Call $call): JsonResponse
     {
         Gate::authorize('view', $call);
+        $this->abortIfNotActive($call);
 
         $updated = $call->invites()
             ->where('user_id', $request->user()->id)
@@ -182,76 +192,51 @@ class CallController extends Controller
                 ->whereNull('left_at')
                 ->exists();
 
-        $message = $shouldEndCall ? $this->endCallAndCreateMessage($call) : null;
+        $hasEnded = $shouldEndCall && $this->callEndService->end($call, Call::END_REASON_DECLINED);
 
-        $call = $this->loadCall($call->refresh());
-        CallUpdated::dispatch($this->callPayload($call, $request));
-
-        if ($message !== null) {
-            $this->notifyCallEnded($call);
-            $this->dispatchCallSummaryMessage($message, $call);
+        if (! $hasEnded) {
+            $this->broadcastCall($call, $request);
         }
 
         return response()->json([
             'success' => true,
-            'call_ended' => $message !== null,
+            'call_ended' => $hasEnded,
         ]);
     }
 
     public function end(Request $request, Call $call): JsonResponse
     {
         Gate::authorize('end', $call);
+        $this->abortIfNotActive($call);
 
-        $message = $this->endCallAndCreateMessage($call);
-
-        $call = $this->loadCall($call->refresh());
-        CallUpdated::dispatch($this->callPayload($call, $request));
-        $this->notifyCallEnded($call);
-        $this->dispatchCallSummaryMessage($message, $call);
+        if (! $this->callEndService->end($call, Call::END_REASON_CALLER_CANCELLED)) {
+            abort(409, 'Cuộc gọi đã kết thúc.');
+        }
 
         return response()->json(['success' => true]);
     }
 
-    private function endCallAndCreateMessage(Call $call): Message
+    private function abortIfNotActive(Call $call): void
     {
-        return DB::transaction(function () use ($call): Message {
-            $endedAt = now();
-            $connectedAt = $call->participants()
-                ->where('user_id', '!=', $call->initiated_by)
-                ->oldest('joined_at')
-                ->first()
-                ?->joined_at;
-
-            $call->update([
-                'status' => Call::STATUS_ENDED,
-                'ended_at' => $endedAt,
-            ]);
-
-            $call->participants()
-                ->whereNull('left_at')
-                ->update(['left_at' => $endedAt]);
-
-            return Message::query()->firstOrCreate(
-                ['call_id' => $call->id],
-                [
-                    'thread_id' => $call->thread_id,
-                    'user_id' => $call->initiated_by,
-                    'type' => Message::TYPE_CALL,
-                    'body' => null,
-                    'call_duration_seconds' => $connectedAt === null
-                        ? 0
-                        : (int) $connectedAt->diffInSeconds($endedAt),
-                ],
-            );
-        });
+        abort_unless($call->isActive(), 409, 'Cuộc gọi đã kết thúc.');
     }
 
-    private function dispatchCallSummaryMessage(Message $message, Call $call): void
+    private function endReasonAfterLeaving(Call $call, User $user): ?string
     {
-        $message->load(['user', 'call']);
-        SendMessageJob::dispatch(
-            ChatMessagePayload::forDispatch($message, $call->initiator)
-        );
+        if ($call->status === Call::STATUS_RINGING) {
+            return (int) $call->initiated_by === (int) $user->id
+                ? Call::END_REASON_CALLER_CANCELLED
+                : null;
+        }
+
+        return $call->participants()->whereNull('left_at')->count() <= 1
+            ? Call::END_REASON_COMPLETED
+            : null;
+    }
+
+    private function broadcastCall(Call $call, Request $request): void
+    {
+        CallUpdated::dispatch($this->callPayload($this->loadCall($call->refresh()), $request));
     }
 
     private function loadCall(Call $call): Call
@@ -347,32 +332,5 @@ class CallController extends Controller
                     ->update(['notified_at' => now()]);
             }
         }
-    }
-
-    private function notifyCallEnded(Call $call): void
-    {
-        $notificationData = [
-            'type' => 'call_ended',
-            'call_id' => $call->uuid,
-            'callkit_uuid' => $call->callkit_uuid,
-            'thread_id' => (string) $call->thread_id,
-            'reason' => 'remote_ended',
-        ];
-
-        User::query()
-            ->whereIn('id', $call->invites->pluck('user_id'))
-            ->with(['pushDevices' => fn ($query) => $query
-                ->where('platform', PushDevice::PLATFORM_ANDROID)
-                ->whereNotNull('fcm_token')])
-            ->get()
-            ->each(function (User $user) use ($call, $notificationData): void {
-                foreach ($user->pushDevices as $pushDevice) {
-                    $this->fcmService->sendCallEndedToAndroid(
-                        $pushDevice->fcm_token,
-                        $call->uuid,
-                        $notificationData,
-                    );
-                }
-            });
     }
 }

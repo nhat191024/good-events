@@ -18,12 +18,12 @@ class CallPolicy
 
     public function join(User $user, Call $call): bool
     {
-        return $call->isActive() && $this->isThreadParticipant($user, $call);
+        return $this->isThreadParticipant($user, $call);
     }
 
     public function end(User $user, Call $call): bool
     {
-        return $call->isActive() && (int) $call->initiated_by === (int) $user->id;
+        return (int) $call->initiated_by === (int) $user->id;
     }
 
     private function isThreadParticipant(User $user, Call $call): bool

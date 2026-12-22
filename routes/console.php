@@ -51,5 +51,9 @@ Schedule::call(function () {
     }
 })->dailyAt('03:00');
 
-//Delete failed jobs older than 120h
+Schedule::command('calls:expire')
+    ->everyFiveSeconds()
+    ->withoutOverlapping(1);
+
+// Delete failed jobs older than 120h
 Schedule::command('queue:flush --hours=168')->dailyAt('03:15');

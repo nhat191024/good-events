@@ -4,6 +4,7 @@ namespace App\Services;
 
 use Firebase\JWT\JWT;
 use Illuminate\Http\Client\Response;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use RuntimeException;
@@ -24,7 +25,7 @@ class ApnsVoipService
                 'apns-topic' => config('services.apns_voip.bundle_id').'.voip',
                 'apns-push-type' => 'voip',
                 'apns-priority' => '10',
-                'apns-expiration' => '0',
+                'apns-expiration' => (string) $this->expiration($payload),
             ])
             ->withOptions(['version' => 2.0])
             ->connectTimeout(5)
@@ -40,6 +41,20 @@ class ApnsVoipService
             config('services.apns_voip.bundle_id'),
             config('services.apns_voip.private_key'),
         ])->every(fn (mixed $value): bool => is_string($value) && $value !== '');
+    }
+
+    /**
+     * Incoming calls are only worth delivering while they are still ringing.
+     *
+     * @param  array<string, mixed>  $payload
+     */
+    private function expiration(array $payload): int
+    {
+        if (($payload['type'] ?? null) === 'incoming_call' && isset($payload['expires_at'])) {
+            return Carbon::parse($payload['expires_at'])->getTimestamp();
+        }
+
+        return now()->addMinute()->getTimestamp();
     }
 
     private function providerToken(): string
