@@ -2,7 +2,13 @@
 
 namespace App\Models\Traits;
 
+use App\Exceptions\OtpCooldownException;
+use App\Exceptions\OtpMaxAttemptsException;
+use App\Exceptions\OtpSendFailedException;
 use App\Services\OtpService;
+use Illuminate\Support\Facades\Context;
+use Illuminate\Support\Facades\Log;
+use Throwable;
 
 trait MustVerifyPhoneTrait
 {
@@ -27,12 +33,39 @@ trait MustVerifyPhoneTrait
     /**
      * Send the phone verification notification.
      *
+     * Every log written while the OTP is being sent carries the `zalo_otp` context below.
+     *
      * @return void
      */
     public function sendPhoneVerificationNotification()
     {
         $mode = app()->environment() === 'production' ? null : 'development';
-        app(OtpService::class)->sendOtp($this->getPhoneForVerification(), $mode);
+        $phone = $this->getPhoneForVerification();
+
+        Context::scope(function () use ($phone, $mode): void {
+            try {
+                app(OtpService::class)->sendOtp($phone, $mode);
+            } catch (OtpCooldownException|OtpMaxAttemptsException|OtpSendFailedException $e) {
+                throw $e;
+            } catch (Throwable $e) {
+                Log::error('Zalo OTP failed before it could be sent to '.$phone.': '.$e->getMessage(), [
+                    'exception_class' => $e::class,
+                    'location' => $e->getFile().':'.$e->getLine(),
+                ]);
+
+                throw $e;
+            }
+        }, [
+            'zalo_otp' => [
+                'user_id' => $this->getKey(),
+                'stored_phone' => $this->phone,
+                'country_code' => $this->country_code,
+                'requested_phone' => $phone,
+                'mode' => $mode,
+                'app_env' => app()->environment(),
+                'route' => request()->method().' '.request()->path(),
+            ],
+        ]);
     }
 
     /**
@@ -56,6 +89,6 @@ trait MustVerifyPhoneTrait
             $phone = substr($phone, 1);
         }
 
-        return $countryCode . $phone;
+        return $countryCode.$phone;
     }
 }

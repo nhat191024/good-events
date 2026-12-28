@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Auth;
 
 use App\Exceptions\OtpCooldownException;
 use App\Exceptions\OtpMaxAttemptsException;
+use App\Exceptions\OtpSendFailedException;
 use App\Http\Controllers\Controller;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -35,6 +36,9 @@ class PhoneVerificationPromptController extends Controller
                 $hours = (int) $e->getMessage();
                 $request->session()->put('status', 'otp-sent');
                 $request->session()->flash('error', "Bạn đã gửi quá nhiều lần. Vui lòng thử lại sau {$hours} giờ.");
+            } catch (OtpSendFailedException $e) {
+                $request->session()->put('status', 'otp-failed');
+                $request->session()->now('error', $e->getMessage());
             }
         }
 

@@ -137,6 +137,8 @@
     "Open in the topmost frame": "Open in the topmost frame",
     "Open on the website": "Open on the website",
     "Origin Is Unreachable": "Origin Is Unreachable",
+    "OTP Max Attempts": "You have requested too many OTPs. Please try again in :hours hours.",
+    "OTP Send Failed": "We could not send the OTP via Zalo. Please try again in a few minutes.",
     "Page Expired": "Page Expired",
     "Pagination Navigation": "Pagination Navigation",
     "Partial Content": "Partial Content",

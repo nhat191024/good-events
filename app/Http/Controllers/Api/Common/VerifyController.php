@@ -5,13 +5,13 @@ namespace App\Http\Controllers\Api\Common;
 use App\Enum\CacheKey;
 use App\Exceptions\OtpCooldownException;
 use App\Exceptions\OtpMaxAttemptsException;
+use App\Exceptions\OtpSendFailedException;
+use App\Http\Controllers\Controller;
 use App\Models\User;
-use App\Services\OtpService;
 use App\Services\EmailVerificationMailService;
+use App\Services\OtpService;
 use App\Services\PasswordResetMailService;
 use App\Services\PhoneLoginService;
-
-use App\Http\Controllers\Controller;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
@@ -44,10 +44,14 @@ class VerifyController extends Controller
             }
         } catch (OtpMaxAttemptsException $e) {
             $e = (int) $e->getMessage();
+
             return response()->json(['code' => 'MAX_ATTEMPTS', 'hours' => $e], 429);
         } catch (OtpCooldownException $e) {
             $e = (int) $e->getMessage();
+
             return response()->json(['code' => 'OTP_COOLDOWN', 'seconds' => $e], 429);
+        } catch (OtpSendFailedException $e) {
+            return response()->json(['code' => 'OTP_SEND_FAILED', 'message' => $e->getMessage()], 503);
         }
 
         return response()->json(['message' => __('OTP Sent')], 200);
@@ -97,9 +101,9 @@ class VerifyController extends Controller
             $user = User::where('email', $credential)->first();
         }
 
-        if (!$user) {
+        if (! $user) {
             return response()->json(['code' => 'USER_NOT_FOUND'], 404);
-        } else if($user->is_delete_account) {
+        } elseif ($user->is_delete_account) {
             return response()->json(['code' => 'USER_NOT_FOUND'], 404);
         }
 
@@ -115,10 +119,14 @@ class VerifyController extends Controller
             }
         } catch (OtpMaxAttemptsException $e) {
             $e = (int) $e->getMessage();
+
             return response()->json(['code' => 'MAX_ATTEMPTS', 'hours' => $e], 429);
         } catch (OtpCooldownException $e) {
             $e = (int) $e->getMessage();
+
             return response()->json(['code' => 'OTP_COOLDOWN', 'seconds' => $e], 429);
+        } catch (OtpSendFailedException $e) {
+            return response()->json(['code' => 'OTP_SEND_FAILED', 'message' => $e->getMessage()], 503);
         }
     }
 
@@ -140,18 +148,18 @@ class VerifyController extends Controller
 
         $user = User::where('phone', $normalizedPhone)->first();
 
-        if (!$user) {
+        if (! $user) {
             return response()->json(['code' => 'INVALID_OTP', 'message' => __('Invalid OTP')], 422);
         }
 
         $otpService = app(OtpService::class);
 
-        if (!$otpService->verifyOtp($user->getPhoneForVerification(), $request->input('otp'))) {
+        if (! $otpService->verifyOtp($user->getPhoneForVerification(), $request->input('otp'))) {
             return response()->json(['code' => 'INVALID_OTP', 'message' => __('Invalid OTP')], 422);
         }
 
         $resetToken = Str::uuid()->toString();
-        $cacheKey = CacheKey::PASSWORD_RESET_TOKEN->value . hash('sha256', $resetToken);
+        $cacheKey = CacheKey::PASSWORD_RESET_TOKEN->value.hash('sha256', $resetToken);
 
         Cache::put($cacheKey, $user->id, now()->addMinutes(15));
 
@@ -179,16 +187,16 @@ class VerifyController extends Controller
             'password.confirmed' => 'PASSWORD_CONFIRMATION_MISMATCH',
         ]);
 
-        $cacheKey = CacheKey::PASSWORD_RESET_TOKEN->value . hash('sha256', $request->input('reset_token'));
+        $cacheKey = CacheKey::PASSWORD_RESET_TOKEN->value.hash('sha256', $request->input('reset_token'));
         $userId = Cache::pull($cacheKey); // One-time use: pull removes the key
 
-        if (!$userId) {
+        if (! $userId) {
             return response()->json(['code' => 'INVALID_TOKEN', 'message' => __('Invalid or expired reset token.')], 422);
         }
 
         $user = User::find($userId);
 
-        if (!$user || $user->is_delete_account) {
+        if (! $user || $user->is_delete_account) {
             return response()->json(['code' => 'INVALID_TOKEN', 'message' => __('Invalid or expired reset token.')], 422);
         }
 

@@ -138,6 +138,7 @@
     "Open on the website": "Mở trên trang web",
     "Origin Is Unreachable": "Nguồn Gốc Không Chấp Nhận",
     "OTP Max Attempts": "Bạn đã yêu cầu OTP quá nhiều lần. Vui lòng thử lại sau :hours giờ.",
+    "OTP Send Failed": "Không gửi được mã OTP qua Zalo. Vui lòng thử lại sau ít phút.",
     "Page Expired": "Trang Đã Hết Hạn",
     "Pagination Navigation": "Điều hướng phân trang",
     "Partial Content": "Nội Dung Một Phần",
