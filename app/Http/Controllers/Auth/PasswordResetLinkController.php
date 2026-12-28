@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Auth;
 use App\Enum\CacheKey;
 use App\Exceptions\OtpCooldownException;
 use App\Exceptions\OtpMaxAttemptsException;
+use App\Exceptions\OtpSendFailedException;
 use App\Http\Controllers\Controller;
 use App\Models\User;
 use App\Services\OtpService;
@@ -39,7 +40,7 @@ class PasswordResetLinkController extends Controller
     /**
      * Handle an incoming password reset link request.
      *
-     * @throws \Illuminate\Validation\ValidationException
+     * @throws ValidationException
      */
     public function store(Request $request): RedirectResponse
     {
@@ -83,7 +84,7 @@ class PasswordResetLinkController extends Controller
             ]);
         }
 
-        if (!$user) {
+        if (! $user) {
             throw ValidationException::withMessages([
                 'credential' => 'Không tìm thấy tài khoản với thông tin này.',
             ]);
@@ -104,6 +105,10 @@ class PasswordResetLinkController extends Controller
             $seconds = (int) $e->getMessage();
             throw ValidationException::withMessages([
                 'credential' => "Vui lòng đợi {$seconds} giây trước khi gửi lại.",
+            ]);
+        } catch (OtpSendFailedException $e) {
+            throw ValidationException::withMessages([
+                'credential' => $e->getMessage(),
             ]);
         }
 
@@ -127,7 +132,7 @@ class PasswordResetLinkController extends Controller
         $normalizedPhone = $phoneService->normalizePhone($request->input('phone'));
         $user = User::where('phone', $normalizedPhone)->first();
 
-        if (!$user) {
+        if (! $user) {
             throw ValidationException::withMessages([
                 'otp' => 'Không tìm thấy tài khoản với số điện thoại này.',
             ]);
@@ -144,6 +149,10 @@ class PasswordResetLinkController extends Controller
             $seconds = (int) $e->getMessage();
             throw ValidationException::withMessages([
                 'otp' => "Vui lòng đợi {$seconds} giây trước khi gửi lại.",
+            ]);
+        } catch (OtpSendFailedException $e) {
+            throw ValidationException::withMessages([
+                'otp' => $e->getMessage(),
             ]);
         }
 
@@ -168,7 +177,7 @@ class PasswordResetLinkController extends Controller
         $normalizedPhone = $phoneService->normalizePhone($request->input('phone'));
         $user = User::where('phone', $normalizedPhone)->first();
 
-        if (!$user || !app(OtpService::class)->verifyOtp($user->getPhoneForVerification(), $request->input('otp'))) {
+        if (! $user || ! app(OtpService::class)->verifyOtp($user->getPhoneForVerification(), $request->input('otp'))) {
             throw ValidationException::withMessages([
                 'otp' => 'Mã OTP không đúng. Vui lòng kiểm tra lại.',
             ]);
@@ -176,7 +185,7 @@ class PasswordResetLinkController extends Controller
 
         $resetToken = Str::uuid()->toString();
         Cache::put(
-            CacheKey::PASSWORD_RESET_TOKEN->value . hash('sha256', $resetToken),
+            CacheKey::PASSWORD_RESET_TOKEN->value.hash('sha256', $resetToken),
             $user->id,
             now()->addMinutes(15)
         );
@@ -208,16 +217,16 @@ class PasswordResetLinkController extends Controller
 
         $resetToken = $request->session()->pull('forgot_reset_token');
 
-        if (!$resetToken) {
+        if (! $resetToken) {
             throw ValidationException::withMessages([
                 'password' => 'Phiên đặt lại mật khẩu đã hết hạn. Vui lòng thực hiện lại từ đầu.',
             ]);
         }
 
-        $cacheKey = CacheKey::PASSWORD_RESET_TOKEN->value . hash('sha256', $resetToken);
+        $cacheKey = CacheKey::PASSWORD_RESET_TOKEN->value.hash('sha256', $resetToken);
         $userId = Cache::pull($cacheKey);
 
-        if (!$userId) {
+        if (! $userId) {
             throw ValidationException::withMessages([
                 'password' => 'Phiên đặt lại mật khẩu đã hết hạn. Vui lòng thực hiện lại từ đầu.',
             ]);
@@ -225,7 +234,7 @@ class PasswordResetLinkController extends Controller
 
         $user = User::find($userId);
 
-        if (!$user) {
+        if (! $user) {
             throw ValidationException::withMessages([
                 'password' => 'Phiên đặt lại mật khẩu đã hết hạn. Vui lòng thực hiện lại từ đầu.',
             ]);

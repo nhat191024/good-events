@@ -63,7 +63,9 @@ onMounted(() => {
 
 <template>
     <AuthLayout title="Xác thực Số điện thoại"
-        description="Chúng tôi đã gửi một mã OTP qua tin nhắn Zalo đến số điện thoại của bạn. Vui lòng nhập mã để xác thực.">
+        :description="status === 'otp-failed'
+            ? 'Chưa gửi được mã OTP qua Zalo đến số điện thoại của bạn. Vui lòng bấm gửi lại mã sau ít phút.'
+            : 'Chúng tôi đã gửi một mã OTP qua tin nhắn Zalo đến số điện thoại của bạn. Vui lòng nhập mã để xác thực.'">
 
         <Head title="Xác thực Số điện thoại" />
 
